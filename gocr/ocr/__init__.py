@@ -90,6 +90,46 @@ def get_engine(name: str, lang: str):
         return eng
 
 
+def merge_row_fragments(lines: list[OcrLine]) -> list[OcrLine]:
+    """Joins pieces of the same text line that the detector returned separately
+    ("...you find interesti" + "ng and striking..."). Pieces are joined when they sit on the
+    same row, have a similar height and the gap between them is smaller than about one letter
+    height; separate menu items ("NEW GAME      OPTIONS") have bigger gaps and stay apart."""
+    if len(lines) < 2:
+        return lines
+    rest = sorted(lines, key=lambda ln: (ln.x, ln.y))
+    merged: list[OcrLine] = []
+    for ln in rest:
+        target = None
+        for m in merged:
+            top, bottom = max(m.y, ln.y), min(m.y + m.h, ln.y + ln.h)
+            small, big = sorted((m.h, ln.h))
+            gap = ln.x - (m.x + m.w)
+            if bottom - top >= 0.6 * small and big <= 1.6 * small and -0.5 * small <= gap <= 0.9 * small:
+                target = m
+                break
+        if target is None:
+            merged.append(ln)
+            continue
+        h_avg = (target.h + ln.h) / 2
+        gap = ln.x - (target.x + target.w)
+        glued = gap < 0.12 * h_avg and target.text[-1:].isalnum() and ln.text[:1].isalnum()
+        a_words, b_words = list(target.word_boxes()), list(ln.word_boxes())
+        if glued and a_words and b_words:   # a word cut in two: join it back
+            t0, x0, y0, w0, hh0 = a_words[-1]
+            t1, x1, y1, w1, hh1 = b_words[0]
+            a_words[-1] = (t0 + t1, x0, min(y0, y1), x1 + w1 - x0, max(hh0, hh1))
+            b_words = b_words[1:]
+        x = min(target.x, ln.x)
+        y = min(target.y, ln.y)
+        x_end = max(target.x + target.w, ln.x + ln.w)
+        y_end = max(target.y + target.h, ln.y + ln.h)
+        text = target.text + ("" if glued else " ") + ln.text
+        merged[merged.index(target)] = OcrLine(text, x, y, x_end - x, y_end - y, a_words + b_words)
+    merged.sort(key=lambda ln: (ln.y, ln.x))
+    return merged
+
+
 def upscale_factor(w: int, h: int, max_side: int) -> float:
     """OCR engines fail on small text: the capture is upscaled (up to 3x)."""
     longest = max(w, h, 1)

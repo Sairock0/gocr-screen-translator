@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 from gocr import capture
-from gocr.ocr import OcrLine, TextBlock, engine_variant, get_engine, group_lines, sample_colors
+from gocr.ocr import OcrLine, TextBlock, engine_variant, get_engine, group_lines, merge_row_fragments, sample_colors
 from gocr.translate import TranslateError, translate_texts
 from gocr.i18n import tr
 from gocr.wordsplit import fix_spacing
@@ -65,7 +65,7 @@ def recognize(engine, img: np.ndarray) -> list[OcrLine]:
     for attempt, src in enumerate((img, None)):
         if src is None:
             src = _enhance(img)
-        lines = engine.recognize(_pad(src))
+        lines = merge_row_fragments(engine.recognize(_pad(src)))
         out = []
         for ln in lines:
             text = _clean(ln.text)

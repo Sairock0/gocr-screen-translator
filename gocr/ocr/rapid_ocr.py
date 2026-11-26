@@ -116,7 +116,10 @@ class RapidOcr:
             raise OcrError(tr("err.rapid_load", error=exc)) from exc
 
     def _load(self, needed, gpu: bool):
-        self.det = _session(self._det_path, gpu)
+        # Text detection always runs on the processor: on some graphics cards (DirectML) it
+        # split lines in pieces, sometimes in the middle of a word. Recognition, the slowest
+        # part, is the one that moves to the graphics card.
+        self.det = _session(self._det_path, False)
         self.recs = {k: _Recognizer(self._rec_paths[k], gpu) for k in needed}
         self.det_input = self.det.get_inputs()[0].name
 
@@ -132,8 +135,11 @@ class RapidOcr:
         img = _benchmark_image()
         cpu_state = (self.det, self.recs, self.det_input)
         try:
+            cpu_text = [ln.text for ln in self.recognize(img)]
             cpu_ms = None if forced else self._time(img)
+            self._log_gpu_detection(img)
             self._load(needed, gpu=True)
+            gpu_text = [ln.text for ln in self.recognize(img)]
             gpu_ms = self._time(img)
         except Exception as exc:  # noqa: BLE001 - fall back to the processor
             log.warning("RapidOCR on the graphics card failed: %r", exc)
@@ -142,12 +148,34 @@ class RapidOcr:
         if cpu_ms is not None:
             self.timings["cpu"] = cpu_ms
         self.timings["gpu"] = gpu_ms
-        if forced or gpu_ms < cpu_ms * 0.9:
+        same = gpu_text == cpu_text
+        if not same:
+            log.warning("RapidOCR reads differently on the graphics card (%r vs %r): using the processor",
+                        gpu_text, cpu_text)
+        if same and (forced or gpu_ms < cpu_ms * 0.9):
             self.device = "gpu"
         else:
             self.det, self.recs, self.det_input = cpu_state
         log.info("RapidOCR device: %s (processor %s ms, graphics card %.0f ms)", self.device,
                  "-" if cpu_ms is None else f"{cpu_ms:.0f}", gpu_ms)
+
+    def _log_gpu_detection(self, img) -> None:
+        """Diagnostics only: does text detection on the graphics card find the same lines?"""
+        try:
+            det_gpu = _session(self._det_path, True)
+        except Exception:  # noqa: BLE001
+            return
+        cpu_det = self.det
+        try:
+            bgr = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
+            n_cpu = len(self._detect(bgr))
+            self.det = det_gpu
+            n_gpu = len(self._detect(bgr))
+            log.info("Text detection: %d lines on the processor, %d on the graphics card", n_cpu, n_gpu)
+        except Exception as exc:  # noqa: BLE001
+            log.info("Text detection on the graphics card failed: %r", exc)
+        finally:
+            self.det = cpu_det
 
     # ------------------------------------------------------------------ API
     def recognize(self, img_bgra: np.ndarray) -> list[OcrLine]:
