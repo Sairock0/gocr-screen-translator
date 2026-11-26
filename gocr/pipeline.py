@@ -93,6 +93,20 @@ def lines_touching_area(lines: list[OcrLine], cap: tuple[int, int, int, int],
     return keep
 
 
+def same_sentence(a: str, b: str, min_ratio: float = 0.86) -> bool:
+    """True when two OCR readings are the same sentence with a few misread letters
+    ("Manager"/"Manaqer"). A word more or less means the selection changed (for example the
+    area now also covers "You enjoy"), so it counts as a different sentence."""
+    la, lb = a.lower(), b.lower()
+    if la == lb:
+        return True
+    if len(la.split()) != len(lb.split()):
+        return False
+    if abs(len(la) - len(lb)) > max(2, max(len(la), len(lb)) // 10):
+        return False
+    return SequenceMatcher(None, la, lb).ratio() >= min_ratio
+
+
 class TranslationCache:
     """Avoids requesting the same sentence twice (key for live mode)."""
 
@@ -117,7 +131,7 @@ class TranslationCache:
             keys = list(self.data.keys())[-200:]
         best, best_r = None, min_ratio
         for k in reversed(keys):
-            if k[1] != target or k[2] != source or abs(len(k[0]) - len(text)) > max(3, len(text) // 5):
+            if k[1] != target or k[2] != source or not same_sentence(k[0], text, min_ratio):
                 continue
             r = SequenceMatcher(None, k[0].lower(), text.lower()).ratio()
             if r >= best_r:
@@ -204,8 +218,7 @@ def build_blocks(lines: list[OcrLine], img: np.ndarray, cap: tuple[int, int, int
         t = cache.get((b.text, target, source))
         if t is None and prev:  # same place and almost the same text as what is on screen
             for pb in prev:
-                if pb.translation and _iou(b, pb) > 0.35 and \
-                        SequenceMatcher(None, pb.text.lower(), b.text.lower()).ratio() >= 0.8:
+                if pb.translation and _iou(b, pb) > 0.35 and same_sentence(pb.text, b.text, 0.8):
                     t = pb.translation
                     b.text = pb.text
                     break
