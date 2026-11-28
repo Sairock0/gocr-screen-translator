@@ -235,7 +235,8 @@ def build_blocks(lines: list[OcrLine], img: np.ndarray, cap: tuple[int, int, int
         try:
             t0 = time.perf_counter()
             results = translate_texts([b.text for b in missing], target, source,
-                                      engine=opts.get("translator", "offline"))
+                                      engine=opts.get("translator", "offline"),
+                                      glossary=opts.get("glossary"))
             TIMINGS["translate"].append((time.perf_counter() - t0) * 1000)
             for b, t in zip(missing, results):
                 b.translation = t

@@ -166,8 +166,17 @@ _last_fallback_note = ""
 
 
 def translate_texts(texts: list[str], target: str = "es", source: str = "auto",
-                    timeout: float = 8.0, engine: str = "google") -> list[str]:
-    """Translates several texts with the chosen engine ("offline" or "google")."""
+                    timeout: float = 8.0, engine: str = "google", glossary=None) -> list[str]:
+    """Translates several texts with the chosen engine ("offline" or "google"), applying the
+    user glossary (terms kept as they are or always translated the same way)."""
+    if not glossary:
+        return _translate_raw(texts, target, source, timeout, engine)
+    from gocr import glossary as gl
+    protected, maps = gl.protect(texts, glossary)
+    return gl.restore(_translate_raw(protected, target, source, timeout, engine), maps)
+
+
+def _translate_raw(texts: list[str], target: str, source: str, timeout: float, engine: str) -> list[str]:
     global _last_fallback_note
     t0 = time.perf_counter()
     if engine == "offline" and _offline_import_error is None:
@@ -177,7 +186,7 @@ def translate_texts(texts: list[str], target: str = "es", source: str = "auto",
             from gocr import offline_mt
         except ImportError as exc:   # dependencies missing (old .venv): use Google
             _set_import_error(exc)
-            return translate_texts(texts, target, source, timeout, "google")
+            return _translate_raw(texts, target, source, timeout, "google")
         try:
             out = offline_mt.translate_texts(texts, target, source)
             last.update(engine="offline", ms=(time.perf_counter() - t0) * 1000, note="")

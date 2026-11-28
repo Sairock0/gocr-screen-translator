@@ -82,6 +82,18 @@ def stylesheet(theme: str) -> str:
     QSlider::handle:horizontal {{ background: {p['accent']}; width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
                                   border: 3px solid {p['surface']}; }}
 
+    QLineEdit {{ background: {p['surface2']}; border: 1px solid {p['border']}; border-radius: 7px; padding: 6px 10px; }}
+    QLineEdit:focus {{ border-color: {p['accent']}; }}
+    QListWidget, QTableWidget {{ background: {p['surface']}; border: 1px solid {p['border']}; border-radius: 8px;
+                                 outline: none; gridline-color: {p['border']}; }}
+    QListWidget::item {{ padding: 8px 10px; border-bottom: 1px solid {p['border']}; }}
+    QListWidget::item:selected, QTableWidget::item:selected {{ background: {p['hover']}; color: {p['text']}; }}
+    QTableWidget::item {{ padding: 4px 6px; }}
+    QTableWidget QLineEdit {{ border-radius: 0; padding: 2px 4px; }}
+    QHeaderView::section {{ background: {p['surface2']}; color: {p['muted']}; border: none;
+                            border-bottom: 1px solid {p['border']}; padding: 6px; font-size: 12px; font-weight: 600; }}
+    QTableCornerButton::section {{ background: {p['surface2']}; border: none; }}
+
     #Chip {{ background: {p['surface2']}; border: 1px solid {p['border']}; border-radius: 6px; padding: 3px 8px; font-size: 12px; }}
     #Kbd {{ color: {p['accent']}; font-weight: 700; font-size: 12px; }}
     QToolTip {{ background: {p['surface']}; color: {p['text']}; border: 1px solid {p['border']}; padding: 6px; border-radius: 6px; }}

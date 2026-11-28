@@ -40,6 +40,11 @@ DEFAULTS: dict = {
     "start_with_windows": False,
     "start_minimized": True,
     "tray_hint_shown": False,
+    "pin_hotkey": {"kind": "key", "code": 0x78, "name": "F9"},   # live mode: keep the translation on screen
+    "glossary": [],                       # [[original, translation or "" = keep as is], ...]
+    "history_enabled": True,
+    "check_updates": True,
+    "last_update_check": 0.0,
 }
 
 
@@ -96,9 +101,14 @@ class Settings:
         for key, allowed in choices.items():
             if d.get(key) not in allowed:
                 d[key] = DEFAULTS[key]
-        hk = d.get("hotkey")
-        if not isinstance(hk, dict) or hk.get("kind") not in ("key", "mouse") or not hk.get("code"):
-            d["hotkey"] = copy.deepcopy(DEFAULTS["hotkey"])
+        for key in ("hotkey", "pin_hotkey"):
+            hk = d.get(key)
+            if not isinstance(hk, dict) or hk.get("kind") not in ("key", "mouse") or not hk.get("code"):
+                d[key] = copy.deepcopy(DEFAULTS[key])
+        if not isinstance(d.get("glossary"), list):
+            d["glossary"] = []
+        for key in ("history_enabled", "check_updates"):
+            d[key] = bool(d.get(key, DEFAULTS[key]))
 
     def save(self) -> None:
         try:

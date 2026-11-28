@@ -1,6 +1,11 @@
 # Changelog
 
 ## 1.7.0
+- **Translation history**: the last 300 translations, searchable, with copy buttons (tray menu or Settings › General). Can be turned off.
+- **Glossary**: names and terms that are never translated, or always translated the same way, with both translators.
+- **Quick tray menu**: change the mode, the translator and the target language, or pause, without opening the settings.
+- **Pin translation** (F9 by default, live mode): stops live mode and leaves the translation on screen.
+- **Update notice**: checks GitHub once a day and shows a notification when a newer version is published (nothing is downloaded by itself).
 - **Offline translator** (new default): OPUS-MT models run on your PC with CTranslate2. Around 0.05-0.3 s per text, no internet needed and never blocked. Each language pair (about 65-70 MB) downloads automatically the first time it is needed; pairs without a model go through English, and Google is used for languages that have no offline model and while a model downloads.
 - The language of each text is detected with py3langid (French, German, Italian, Russian, Ukrainian... are told apart even in short menu texts); unclear short Latin text counts as English.
 - Fixed: when the area grew to cover more words of a sentence (or fewer), live mode kept showing the translation of the previous, partial selection. Old translations are now reused only for the same words read slightly differently.

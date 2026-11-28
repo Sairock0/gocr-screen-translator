@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QPixmap
-from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                               QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+                               QPushButton, QScrollArea, QSlider, QSpinBox, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from gocr import APP_TITLE, VERSION
 from gocr.config import AREA_MAX_H, AREA_MAX_W, AREA_MIN_H, AREA_MIN_W, Settings
@@ -58,6 +59,9 @@ class SettingsWindow(QWidget):
     hide_requested = Signal()
     test_translation = Signal()
     download_models = Signal()
+    pin_hotkey_changed = Signal(dict)
+    open_history = Signal()
+    open_update = Signal()
 
     def __init__(self, settings: Settings, icon_pixmap: QPixmap | None = None):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Window)
@@ -140,6 +144,7 @@ class SettingsWindow(QWidget):
         bodyl.addWidget(self._card_area())
         bodyl.addWidget(self._card_ocr())
         bodyl.addWidget(self._card_translate())
+        bodyl.addWidget(self._card_glossary())
         bodyl.addWidget(self._card_overlay())
         bodyl.addWidget(self._card_general())
         foot = QLabel(tr("win.footer", app=APP_TITLE, version=VERSION))
@@ -174,6 +179,8 @@ class SettingsWindow(QWidget):
         self.mode_seg.set_value(mode)
         self.activation_seg.set_value(act)
         self.activation_row.setVisible(mode == "live")
+        if hasattr(self, "pin_row"):
+            self.pin_row.setVisible(mode == "live")
         if mode == "release":
             text = tr("mode.info_release")
         elif act == "hold":
@@ -188,6 +195,11 @@ class SettingsWindow(QWidget):
         self.hotkey_btn.hotkey_changed.connect(self.hotkey_changed.emit)
         self.hotkey_btn.capture_state.connect(self.hotkey_capture.emit)
         card.body.addWidget(row(tr("hotkey.label"), self.hotkey_btn, tr("hotkey.hint")))
+        self.pin_btn = HotkeyButton(self.settings["pin_hotkey"])
+        self.pin_btn.hotkey_changed.connect(self.pin_hotkey_changed.emit)
+        self.pin_btn.capture_state.connect(self.hotkey_capture.emit)
+        self.pin_row = row(tr("hotkey.pin"), self.pin_btn, tr("hotkey.pin_hint"))
+        card.body.addWidget(self.pin_row)
         self.hotkey_enabled = ToggleSwitch()
         self.hotkey_enabled.toggled.connect(lambda v: self._emit("hotkey_enabled", v))
         card.body.addWidget(row(tr("hotkey.enabled"), self.hotkey_enabled))
@@ -320,6 +332,70 @@ class SettingsWindow(QWidget):
         card.body.addWidget(self.test_result)
         return card
 
+    def _card_glossary(self):
+        card = Card(tr("gloss.title"), tr("gloss.subtitle"))
+        self.gloss = QTableWidget(0, 2)
+        self.gloss.setHorizontalHeaderLabels([tr("gloss.col_src"), tr("gloss.col_dst")])
+        self.gloss.verticalHeader().setVisible(False)
+        self.gloss.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.gloss.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.gloss.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
+                                   | QAbstractItemView.AnyKeyPressed | QAbstractItemView.SelectedClicked)
+        self.gloss.setMinimumHeight(150)
+        self.gloss.itemChanged.connect(lambda _i: self._emit_glossary())
+        card.body.addWidget(self.gloss)
+        bl = QHBoxLayout()
+        add = QPushButton(tr("gloss.add"))
+        add.clicked.connect(self._gloss_add)
+        rem = QPushButton(tr("gloss.remove"))
+        rem.clicked.connect(self._gloss_remove)
+        bl.addWidget(add)
+        bl.addWidget(rem)
+        bl.addStretch(1)
+        card.body.addLayout(bl)
+        hint = QLabel(tr("gloss.hint"))
+        hint.setObjectName("Muted")
+        hint.setWordWrap(True)
+        card.body.addWidget(hint)
+        return card
+
+    def _gloss_add(self):
+        r = self.gloss.rowCount()
+        self.gloss.blockSignals(True)
+        self.gloss.insertRow(r)
+        self.gloss.setItem(r, 0, QTableWidgetItem(""))
+        self.gloss.setItem(r, 1, QTableWidgetItem(""))
+        self.gloss.blockSignals(False)
+        self.gloss.setCurrentCell(r, 0)
+        self.gloss.editItem(self.gloss.item(r, 0))
+
+    def _gloss_remove(self):
+        rows = sorted({i.row() for i in self.gloss.selectedIndexes()}, reverse=True)
+        if not rows and self.gloss.currentRow() >= 0:
+            rows = [self.gloss.currentRow()]
+        for r in rows:
+            self.gloss.removeRow(r)
+        self._emit_glossary()
+
+    def _emit_glossary(self):
+        entries = []
+        for r in range(self.gloss.rowCount()):
+            src = (self.gloss.item(r, 0).text() if self.gloss.item(r, 0) else "").strip()
+            dst = (self.gloss.item(r, 1).text() if self.gloss.item(r, 1) else "").strip()
+            if src:
+                entries.append([src, dst])
+        self._emit("glossary", entries)
+
+    def _load_glossary(self, entries):
+        self.gloss.blockSignals(True)
+        self.gloss.setRowCount(0)
+        for src, dst in entries:
+            r = self.gloss.rowCount()
+            self.gloss.insertRow(r)
+            self.gloss.setItem(r, 0, QTableWidgetItem(src))
+            self.gloss.setItem(r, 1, QTableWidgetItem(dst))
+        self.gloss.blockSignals(False)
+
     def set_offline_status(self, text: str, show_download: bool):
         self.mt_status.setText(text)
         self.mt_download_btn.setVisible(show_download)
@@ -376,7 +452,31 @@ class SettingsWindow(QWidget):
         self.minimized_sw = ToggleSwitch()
         self.minimized_sw.toggled.connect(lambda v: self._emit("start_minimized", v))
         card.body.addWidget(row(tr("gen.minimized"), self.minimized_sw, tr("gen.minimized_hint")))
+        self.history_sw = ToggleSwitch()
+        self.history_sw.toggled.connect(lambda v: self._emit("history_enabled", v))
+        hist_btn = QPushButton(tr("gen.history_open"))
+        hist_btn.clicked.connect(self.open_history.emit)
+        hw = QWidget()
+        hl = QHBoxLayout(hw)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(10)
+        hl.addWidget(hist_btn)
+        hl.addWidget(self.history_sw)
+        card.body.addWidget(row(tr("gen.history"), hw, tr("gen.history_hint")))
+        self.updates_sw = ToggleSwitch()
+        self.updates_sw.toggled.connect(lambda v: self._emit("check_updates", v))
+        card.body.addWidget(row(tr("gen.updates"), self.updates_sw, tr("gen.updates_hint")))
+        self.update_btn = QPushButton()
+        self.update_btn.setObjectName("Primary")
+        self.update_btn.clicked.connect(self.open_update.emit)
+        self.update_btn.setVisible(False)
+        card.body.addWidget(self.update_btn)
         return card
+
+    def set_update_available(self, version: str | None):
+        self.update_btn.setVisible(bool(version))
+        if version:
+            self.update_btn.setText(tr("gen.update_download", version=version))
 
     # ------------------------------------------------------------------ values
     def _emit(self, key, value):
@@ -401,6 +501,10 @@ class SettingsWindow(QWidget):
         was = self._loading
         self._loading = True
         self.hotkey_btn.set_hotkey(s["hotkey"])
+        self.pin_btn.set_hotkey(s["pin_hotkey"])
+        self._load_glossary(s["glossary"])
+        self.history_sw.setChecked(bool(s["history_enabled"]))
+        self.updates_sw.setChecked(bool(s["check_updates"]))
         self.hotkey_enabled.setChecked(bool(s["hotkey_enabled"]))
         self.w_spin.setValue(int(s["area_w"]))
         self.h_spin.setValue(int(s["area_h"]))

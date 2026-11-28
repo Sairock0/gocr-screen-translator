@@ -11,8 +11,8 @@ from logging.handlers import RotatingFileHandler
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon, QPixmap
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -20,7 +20,9 @@ from gocr import APP_NAME, APP_TITLE, VERSION, capture, i18n, pipeline, winapi
 from gocr.config import AREA_MAX_H, AREA_MAX_W, AREA_MIN_H, AREA_MIN_W, Settings, app_data_dir, resource_path
 from gocr.hooks import MOD_ALT, MOD_CTRL, MOD_SHIFT, HookSignals, InputHook
 from gocr.i18n import tr
+from gocr.history import History
 from gocr.ocr import OcrError, engine_variant, get_engine
+from gocr.translate import TARGET_LANGS
 from gocr.ui import theme as th
 from gocr.ui.area import AreaWidget
 from gocr.ui.overlay import ResultOverlay
@@ -61,6 +63,7 @@ class Controller(QObject):
     live_ready = Signal(int, object, object)
     mt_progress = Signal(str, float, str)     # offline model download: pair, 0..1, error
     device_ready = Signal(object)             # RapidOCR device info (dict) or None
+    update_found = Signal(object, str)        # newer version (or None), releases page
 
     def __init__(self, app: QApplication, settings: Settings, start_hidden: bool):
         super().__init__()
@@ -86,6 +89,10 @@ class Controller(QObject):
         self.live_warning_logged = ""
         self.timing_last_log = time.monotonic()
         self.mt_state = {"pair": "", "progress": 0.0, "error": ""}
+        self.history = History()
+        self.history_window = None
+        self.update_version: str | None = None
+        self.update_url = ""
 
         i18n.set_language(settings["ui_lang"])
         self.icon = QIcon(str(resource_path("assets", "icon.png")))
@@ -107,8 +114,10 @@ class Controller(QObject):
         self.signals.wheel.connect(self.on_wheel)
         self.signals.dismiss.connect(self.on_dismiss)
         self.signals.snip.connect(self.on_snip)
+        self.signals.pin.connect(self.on_pin)
         self.hook = InputHook(self.signals)
         self.hook.hotkey = dict(settings["hotkey"])
+        self.hook.pin_hotkey = dict(settings["pin_hotkey"])
         self.hook.enabled = bool(settings["hotkey_enabled"])
         self.hook.start()
 
@@ -131,6 +140,7 @@ class Controller(QObject):
         self.test_done.connect(lambda ok, text: self.window.show_test_result(ok, text))
         self.mt_progress.connect(self._on_mt_progress)
         self.device_ready.connect(self._on_device_ready)
+        self.update_found.connect(self._on_update_found)
         from gocr import offline_mt
         offline_mt.downloads.listener = lambda pair, p, err: self.mt_progress.emit(pair or "", float(p), err or "")
 
@@ -148,6 +158,7 @@ class Controller(QObject):
         self.prewarm()
         self.refresh_offline_status()
         QTimer.singleShot(4000, self.prefetch_models)
+        QTimer.singleShot(15000, self.check_updates)
 
         if winapi.IS_WIN:  # the registry is the source of truth (the installer can enable it too)
             settings["start_with_windows"] = winapi.is_start_with_windows()
@@ -171,12 +182,16 @@ class Controller(QObject):
         win.hide_requested.connect(self.hide_window)
         win.test_translation.connect(self.run_translation_test)
         win.download_models.connect(lambda: self.prefetch_models(force=True))
+        win.pin_hotkey_changed.connect(self.set_pin_hotkey)
+        win.open_history.connect(self.show_history)
+        win.open_update.connect(self.open_update_page)
         self.window = win
         if old is not None:
             win.set_ocr_languages(self.ocr_languages)
             QTimer.singleShot(0, self.refresh_offline_status)
             QTimer.singleShot(0, lambda: self._on_device_ready(getattr(self, "device_info", None)))
             win.apply_theme(self.settings["theme"])
+            win.set_update_available(self.update_version)
             win.setGeometry(old.geometry())
             visible = old.isVisible()
             old.allow_close = True
@@ -193,31 +208,90 @@ class Controller(QObject):
     def _build_tray(self):
         self.tray = QSystemTrayIcon(self.icon, self)
         self.menu = QMenu()
-        self.act_open = QAction(self.menu)
-        self.act_open.triggered.connect(lambda: self.window.show_and_raise())
-        self.act_pause = QAction(self.menu)
-        self.act_pause.setCheckable(True)
-        self.act_pause.setChecked(not self.settings["hotkey_enabled"])
-        self.act_pause.toggled.connect(lambda paused: self.on_setting("hotkey_enabled", not paused, from_tray=True))
-        self.act_theme = QAction(self.menu)
-        self.act_theme.triggered.connect(self.toggle_theme)
-        self.act_quit = QAction(self.menu)
-        self.act_quit.triggered.connect(self.quit)
-        self.menu.addAction(self.act_open)
-        self.menu.addAction(self.act_pause)
-        self.menu.addAction(self.act_theme)
-        self.menu.addSeparator()
-        self.menu.addAction(self.act_quit)
-        self._retranslate_tray()
+        self.menu.aboutToShow.connect(self._sync_tray)
         self.tray.setContextMenu(self.menu)
+        self._retranslate_tray()
         self.tray.activated.connect(self._tray_activated)
+        self.tray.messageClicked.connect(lambda: self.open_update_page() if self.update_version else None)
         self.tray.show()
 
     def _retranslate_tray(self):
-        self.act_open.setText(tr("tray.open"))
-        self.act_pause.setText(tr("tray.pause"))
-        self.act_theme.setText(tr("tray.theme"))
-        self.act_quit.setText(tr("tray.quit"))
+        """(Re)builds the tray menu: quick switches for what changes most often."""
+        m = self.menu
+        m.clear()
+        self.act_update = QAction(m)
+        self.act_update.triggered.connect(self.open_update_page)
+        m.addAction(self.act_update)
+        m.addAction(tr("tray.open"), lambda: self.window.show_and_raise())
+        m.addAction(tr("tray.history"), self.show_history)
+        m.addSeparator()
+
+        self.mode_menu = m.addMenu(tr("tray.mode"))
+        group = QActionGroup(self.mode_menu)
+        self.mode_actions = {}
+        for key, label in (("release", tr("mode.release")),
+                           ("hold", f"{tr('mode.live')} · {tr('mode.hold')}"),
+                           ("toggle", f"{tr('mode.live')} · {tr('mode.toggle')}")):
+            act = self.mode_menu.addAction(label)
+            act.setCheckable(True)
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, k=key: self._tray_mode(k))
+            self.mode_actions[key] = act
+
+        self.translator_menu = m.addMenu(tr("tray.translator"))
+        group = QActionGroup(self.translator_menu)
+        self.translator_actions = {}
+        for key, label in (("offline", tr("tr.engine_offline")), ("google", tr("tr.engine_google"))):
+            act = self.translator_menu.addAction(label)
+            act.setCheckable(True)
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, k=key: self._tray_setting("translator", k))
+            self.translator_actions[key] = act
+
+        self.target_menu = m.addMenu(tr("tray.target"))
+        group = QActionGroup(self.target_menu)
+        self.target_actions = {}
+        for code in TARGET_LANGS:
+            act = self.target_menu.addAction(i18n.lang_name(code))
+            act.setCheckable(True)
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, k=code: self._tray_setting("target_lang", k))
+            self.target_actions[code] = act
+
+        m.addSeparator()
+        self.act_pause = m.addAction(tr("tray.pause"))
+        self.act_pause.setCheckable(True)
+        self.act_pause.toggled.connect(lambda paused: self.on_setting("hotkey_enabled", not paused, from_tray=True))
+        m.addAction(tr("tray.theme"), self.toggle_theme)
+        m.addSeparator()
+        m.addAction(tr("tray.quit"), self.quit)
+        self._sync_tray()
+
+    def _sync_tray(self):
+        s = self.settings
+        mode = "release" if s["translate_mode"] == "release" else s["live_activation"]
+        self.mode_actions[mode].setChecked(True)
+        self.translator_actions[s["translator"]].setChecked(True)
+        if s["target_lang"] in self.target_actions:
+            self.target_actions[s["target_lang"]].setChecked(True)
+        self.act_pause.blockSignals(True)
+        self.act_pause.setChecked(not s["hotkey_enabled"])
+        self.act_pause.blockSignals(False)
+        self.act_update.setVisible(bool(self.update_version))
+        if self.update_version:
+            self.act_update.setText(tr("tray.update", version=self.update_version))
+
+    def _tray_setting(self, key: str, value):
+        self.on_setting(key, value)
+        self.window.load_values()
+
+    def _tray_mode(self, key: str):
+        if key == "release":
+            self.on_setting("translate_mode", "release")
+        else:
+            self.settings["live_activation"] = key
+            self.on_setting("translate_mode", "live")
+        self.window.load_values()
 
     def _tray_activated(self, reason):
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
@@ -267,6 +341,8 @@ class Controller(QObject):
         self.menu.setStyleSheet(th.stylesheet(name))
         self.area.theme = name
         self.overlay.theme = name
+        if self.history_window is not None:
+            self.history_window.apply_theme(name)
         self.refresh_status()
 
     def toggle_theme(self):
@@ -283,6 +359,10 @@ class Controller(QObject):
     def set_ui_language(self, code: str):
         i18n.set_language(code)
         self._retranslate_tray()
+        if self.history_window is not None:     # rebuilt with the new language when opened again
+            self.history_window.close()
+            self.history_window.deleteLater()
+            self.history_window = None
         self._create_window()
         self.refresh_status()
 
@@ -293,6 +373,42 @@ class Controller(QObject):
         self.hook.reset()
         self.refresh_status()
         self.save_timer.start()
+
+    def set_pin_hotkey(self, hk: dict):
+        self.settings["pin_hotkey"] = hk
+        self.hook.pin_hotkey = dict(hk)
+        self.save_timer.start()
+
+    def show_history(self):
+        if self.history_window is None:
+            from gocr.ui.history_window import HistoryWindow
+            self.history_window = HistoryWindow(self.history, self.settings["theme"])
+            self.history_window.setWindowIcon(self.icon)
+        self.history_window.show_and_raise()
+
+    def check_updates(self, force: bool = False):
+        if not self.settings["check_updates"]:
+            return
+        now = time.time()
+        if not force and now - float(self.settings["last_update_check"] or 0) < 20 * 3600:
+            return
+        self.settings["last_update_check"] = now
+        self.save_timer.start()
+        from gocr import updates
+        updates.check_async(lambda version, url: self.update_found.emit(version, url))
+
+    def _on_update_found(self, version, url: str):
+        self.update_url = url
+        if not version:
+            return
+        self.update_version = str(version)
+        self.window.set_update_available(self.update_version)
+        if QSystemTrayIcon.supportsMessages():
+            self.tray.showMessage(tr("upd.title", version=self.update_version), tr("upd.body"), self.icon, 8000)
+
+    def open_update_page(self):
+        from gocr import updates
+        QDesktopServices.openUrl(QUrl(self.update_url or updates.RELEASES_URL))
 
     def _capturing(self, on: bool):
         self.hook.capturing = on
@@ -309,9 +425,7 @@ class Controller(QObject):
             if from_tray:
                 self.window.load_values()
             else:
-                self.act_pause.blockSignals(True)
-                self.act_pause.setChecked(not value)
-                self.act_pause.blockSignals(False)
+                self._sync_tray()
             self.refresh_status()
         elif key in ("translator", "target_lang", "source_lang"):
             self.refresh_offline_status()
@@ -331,6 +445,12 @@ class Controller(QObject):
             self.apply_overlay_settings()
         elif key == "ui_lang":
             QTimer.singleShot(0, lambda: self.set_ui_language(value))
+        elif key == "glossary":
+            self.cache = pipeline.TranslationCache()   # translations made without the new terms
+            self.shown_blocks = []
+            self.scene = None
+        elif key == "check_updates" and value:
+            QTimer.singleShot(0, lambda: self.check_updates(force=True))
         self.save_timer.start()
 
     def run_translation_test(self):
@@ -461,7 +581,7 @@ class Controller(QObject):
 
     def _opts(self) -> dict:
         return {k: self.settings[k] for k in ("ocr_engine", "ocr_lang", "rapid_script", "ocr_device",
-                                              "target_lang", "source_lang", "translator")}
+                                              "target_lang", "source_lang", "translator", "glossary")}
 
     def _reset_size_if_needed(self):
         if not self.settings["remember_size"]:
@@ -593,6 +713,8 @@ class Controller(QObject):
         else:
             self.overlay.set_excluded(False)  # so it shows up in Win+Shift+S
             self.overlay.show_blocks(blocks, rect, int(self.settings["overlay_auto_hide"]), interactive=True)
+            if self.settings["history_enabled"]:
+                self.history.add_blocks(blocks)
         self.hook.overlay_visible = True
 
     def _overlay_closed(self):
@@ -613,6 +735,7 @@ class Controller(QObject):
         self.hook.overlay_visible = True
         self.hook.free_wheel = self.settings["live_activation"] == "toggle"
         self.hook.snip_intercept = True
+        self.hook.pin_armed = True
         self.area.theme = self.settings["theme"]
         self.area.set_phys_rect(*self._area_rect())
         self.area.show_aiming(tr("area.live"))
@@ -633,6 +756,7 @@ class Controller(QObject):
         self.snip_started = None
         self.hook.free_wheel = False
         self.hook.snip_intercept = False
+        self.hook.pin_armed = False
         self.live_timer.stop()
         self.follow.stop()
         self.job += 1
@@ -646,6 +770,16 @@ class Controller(QObject):
         else:
             self.overlay.dismiss()
         self.refresh_status()
+
+    def on_pin(self):
+        """Pin key in live mode: live mode stops and the translation stays where it is
+        (click or Esc closes it, right-click copies it)."""
+        if not self.live:
+            return
+        if not self.overlay.items or not self.overlay.isVisible():
+            return                                 # nothing to keep yet
+        log.info("Live translation pinned")
+        self.stop_live(keep=True)
 
     # --- Windows snipping (Win+Shift+S / Print Screen) while live mode is on
     def on_snip(self, kind: str):
@@ -817,6 +951,8 @@ class Controller(QObject):
         old = [(b.translation, b.x // 6, b.y // 6, b.w // 6, b.h // 6) for b in self.shown_blocks]
         if blocks and sig != old:
             self.overlay.show_blocks(blocks, area, 0, interactive=False)
+            if self.settings["history_enabled"]:
+                self.history.add_blocks(blocks)
         elif not blocks and self.overlay.isVisible():
             self.overlay.hide()
             self.overlay.items = []

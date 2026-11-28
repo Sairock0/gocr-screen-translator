@@ -41,6 +41,7 @@ class HookSignals(QObject):
     wheel = Signal(int, int)       # wheel delta, modifiers (MOD_*)
     dismiss = Signal()             # Esc while a translation is on screen
     snip = Signal(str)             # Win+Shift+S or Print Screen while live mode is on
+    pin = Signal()                 # pin key while live mode is on: keep the translation on screen
 
 
 if IS_WIN:
@@ -100,6 +101,8 @@ class InputHook:
         self.overlay_visible = False
         self.free_wheel = False      # live mode (on/off): the wheel resizes the area without the hotkey
         self.snip_intercept = False  # live mode: prepare the screen before the Windows snip
+        self.pin_hotkey: dict = {"kind": "key", "code": 0x78}
+        self.pin_armed = False       # live mode on: the pin key is ours (otherwise it reaches the game)
         self._win = False
         self._active = False         # the hotkey is held
         self._wait_release = False   # cancelled with Esc; ignore until the hotkey is released
@@ -200,6 +203,15 @@ class InputHook:
                             self._hotkey_up()
                         return 1
 
+                    ph = self.pin_hotkey
+                    if self.pin_armed and ph.get("kind") == "key" and vk == ph.get("code") and vk != hk.get("code"):
+                        if down and vk not in self._swallowed:   # (key repeat sends more downs)
+                            self._swallowed.add(vk)
+                            self.signals.pin.emit()
+                        elif up:
+                            self._swallowed.discard(vk)
+                        return 1
+
                     if self.snip_intercept and down and (
                             vk == VK_SNAPSHOT or (vk == VK_S and self._win and self._mods & MOD_SHIFT)):
                         self._swallowed.add(vk)
@@ -242,6 +254,17 @@ class InputHook:
                             return 1
                         if self.free_wheel:  # live mode with on/off: the wheel resizes without the hotkey
                             self.signals.wheel.emit(delta, self._mods | MOD_FREE)
+                            return 1
+                    ph = self.pin_hotkey
+                    if self.pin_armed and ph.get("kind") == "mouse" and ph != self.hotkey:
+                        code = ph.get("code")
+                        if w_param in (WM_XBUTTONDOWN, WM_XBUTTONUP) and (ms.mouseData >> 16) & 0xFFFF == code:
+                            if w_param == WM_XBUTTONDOWN:
+                                self.signals.pin.emit()
+                            return 1
+                        if code == 3 and w_param in (WM_MBUTTONDOWN, WM_MBUTTONUP):
+                            if w_param == WM_MBUTTONDOWN:
+                                self.signals.pin.emit()
                             return 1
                     hk = self.hotkey
                     if hk.get("kind") == "mouse":
