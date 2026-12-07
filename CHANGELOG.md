@@ -10,6 +10,7 @@
 - The language of each text is detected with py3langid (French, German, Italian, Russian, Ukrainian... are told apart even in short menu texts); unclear short Latin text counts as English.
 - Fixed: when the area grew to cover more words of a sentence (or fewer), live mode kept showing the translation of the previous, partial selection. Old translations are now reused only for the same words read slightly differently.
 - Pieces of the same line that the text detector returns separately (sometimes cut in the middle of a word) are joined back into one line before translating.
+- When a game keeps the graphics card busy, reading on it can take seconds: after two slow reads in a row GOCR switches RapidOCR back to the processor for the rest of the session.
 - Text detection always runs on the processor; only recognition uses the graphics card, and only when it reads the test image exactly like the processor.
 - RapidOCR can run on the **graphics card** (DirectML: NVIDIA, AMD or Intel). "Automatic" compares the processor and the graphics card when the engine loads and keeps the faster one.
 - Translation problems in live mode are now written to the log, together with a timing summary (OCR and translation) every 30 seconds.

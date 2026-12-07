@@ -124,10 +124,10 @@ class RapidOcr:
         self.det_input = self.det.get_inputs()[0].name
 
     def _time(self, img, runs: int = 3) -> float:
-        self.recognize(img)   # first pass prepares the models
+        self._recognize(img)   # first pass prepares the models
         t0 = time.perf_counter()
         for _ in range(runs):
-            self.recognize(img)
+            self._recognize(img)
         return (time.perf_counter() - t0) / runs * 1000
 
     def _try_gpu(self, needed, forced: bool):
@@ -154,6 +154,8 @@ class RapidOcr:
                         gpu_text, cpu_text)
         if same and (forced or gpu_ms < cpu_ms * 0.9):
             self.device = "gpu"
+            self._cpu_state = cpu_state       # to go back if the card gets busy (see recognize)
+            self._auto = not forced
         else:
             self.det, self.recs, self.det_input = cpu_state
         log.info("RapidOCR device: %s (processor %s ms, graphics card %.0f ms)", self.device,
@@ -179,6 +181,26 @@ class RapidOcr:
 
     # ------------------------------------------------------------------ API
     def recognize(self, img_bgra: np.ndarray) -> list[OcrLine]:
+        if self.device != "gpu" or not getattr(self, "_auto", False):
+            return self._recognize(img_bgra)
+        t0 = time.perf_counter()
+        lines = self._recognize(img_bgra)
+        self._watch_gpu((time.perf_counter() - t0) * 1000)
+        return lines
+
+    def _watch_gpu(self, ms: float) -> None:
+        """A game uses the graphics card too: while it does, reading on the card can take
+        seconds instead of milliseconds. After 2 slow reads in a row, go back to the processor."""
+        limit = max(600.0, 2.5 * self.timings.get("cpu", 300.0))
+        self._slow = getattr(self, "_slow", 0) + 1 if ms > limit else 0
+        if self._slow >= 2:
+            self.det, self.recs, self.det_input = self._cpu_state
+            self.device = "cpu"
+            self._auto = False
+            log.warning("RapidOCR on the graphics card is slow right now (%.0f ms, busy with a game?): "
+                        "switching to the processor", ms)
+
+    def _recognize(self, img_bgra: np.ndarray) -> list[OcrLine]:
         img = cv2.cvtColor(img_bgra, cv2.COLOR_BGRA2BGR)
         h, w = img.shape[:2]
         # small text: upscale before detecting (the boxes are scaled back later)

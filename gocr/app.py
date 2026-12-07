@@ -496,6 +496,14 @@ class Controller(QObject):
                 log.warning("Could not preload the %s engine: %s", engine, exc)
         self.executor.submit(warm)
 
+    def _refresh_device_info(self):
+        """RapidOCR may have left the graphics card (busy with the game): show it in the settings."""
+        from gocr.ocr import _engine_cache
+        eng = _engine_cache.get(("rapid", engine_variant(self._opts())))
+        info = getattr(self, "device_info", None)
+        if eng is not None and info and getattr(eng, "device", info["device"]) != info["device"]:
+            self._on_device_ready({"device": eng.device, **eng.timings})
+
     def _on_device_ready(self, info):
         self.device_info = info
         if not info or self.window is None:
@@ -914,6 +922,7 @@ class Controller(QObject):
                     return f"{sum(v) / len(v):.0f} ms x{len(v)}" if v else "-"
                 log.info("Live timing: OCR %s, translation %s (%s)", avg(t["ocr"]), avg(t["translate"]),
                          tl.last["engine"] or "-")
+                self._refresh_device_info()
                 t["ocr"].clear()
                 t["translate"].clear()
 
