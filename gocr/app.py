@@ -31,7 +31,8 @@ from gocr.ui.settings_window import SettingsWindow
 from gocr.ui.widgets import ThemeAware, hotkey_display_name
 
 log = logging.getLogger("gocr")
-LIVE_INTERVAL = 0.45        # minimum time between full OCR passes in live mode (seconds)
+LIVE_INTERVAL = 0.45        # longest wait between full OCR passes in live mode (seconds)
+LIVE_MIN_INTERVAL = 0.15    # shortest wait, when a pass (OCR + translation) is fast
 LIVE_FAST_INTERVAL = 0.12   # quick check: did the area move / did the screen change?
 _APP_MUTEX = None
 
@@ -83,6 +84,7 @@ class Controller(QObject):
         self.scene = None
         self.shown_blocks = []
         self.live_last = self.live_last_full = 0.0
+        self.live_pass_s = getattr(self, "live_pass_s", 0.3)
         self.live_last_area = None
         self.snip_started = None
         self.press_time = 0.0
@@ -537,6 +539,10 @@ class Controller(QObject):
                     try:
                         from gocr import offline_mt
                         offline_mt.preload()   # language identifier
+                        # load the usual model and translate once, so the first real one is fast
+                        pairs = offline_mt.route("en", self.settings["target_lang"]) or []
+                        if pairs and all(offline_mt.is_installed(p) for p in pairs):
+                            offline_mt.translate_texts(["Warming up."], self.settings["target_lang"], "en")
                     except Exception:  # noqa: BLE001
                         pass
                 eng = get_engine(engine, lang)
@@ -913,7 +919,7 @@ class Controller(QObject):
         area = self._area_rect()
         safe = self._capture_safe()
         sc = self.scene
-        if safe and sc is not None and self._inside(area, sc["cap"]):
+        if safe and sc is not None and self._inside(area, sc.get("roi", sc["cap"])):
             try:
                 gray = self._gray(capture.grab(*sc["cap"]))
             except Exception:
@@ -924,7 +930,9 @@ class Controller(QObject):
                     return                     # nothing changed: nothing to do
                 self._submit_live("reuse", area, sc["img"], sc["cap"], sc["lines"])
                 return
-        if now - self.live_last_full < LIVE_INTERVAL:
+        # wait in proportion to how long a pass takes: a fast PC reacts sooner, a slow one is not flooded
+        interval = min(LIVE_INTERVAL, max(LIVE_MIN_INTERVAL, 1.3 * self.live_pass_s))
+        if now - self.live_last_full < interval:
             return
         self.live_last_full = now
         if safe:
@@ -979,6 +987,7 @@ class Controller(QObject):
     def _submit_live(self, kind, area, img, cap, lines):
         jid = self.job
         self.live_inflight = True
+        self.live_submit_t = time.monotonic()
         prev = list(self.shown_blocks)
         if kind == "full":
             fut = self.executor.submit(pipeline.live_full, img, cap, area, self._opts(), self.cache, prev)
@@ -989,6 +998,9 @@ class Controller(QObject):
     def on_live_result(self, jid: int, fut, meta):
         area, kind, img, cap = meta
         self.live_inflight = False
+        if kind == "full":   # moving average of how long a full pass takes
+            took = time.monotonic() - getattr(self, "live_submit_t", time.monotonic())
+            self.live_pass_s = 0.7 * self.live_pass_s + 0.3 * took
         if jid != self.job or not self.live:
             return
         try:
@@ -1004,6 +1016,7 @@ class Controller(QObject):
             return
         if kind == "full":
             self.scene = self._make_scene(img, cap, lines)
+            self.scene["roi"] = pipeline.read_region(area, cap)   # only these lines were read
         self.live_last_area = area
         blocks = [b for b in blocks if b.translation]
         sig = [(b.translation, b.x // 6, b.y // 6, b.w // 6, b.h // 6) for b in blocks]

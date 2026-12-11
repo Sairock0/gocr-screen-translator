@@ -84,8 +84,9 @@ class RapidOcr:
     name = "rapid"
 
     # RapidOCR parameters (config.yaml)
-    det_limit_min = 736
     det_limit_max = 2000
+    det_text_px = 24            # line height (detected box, ~1.8x the letters) the detector gets
+    _text_h = 0.0
     det_thresh = 0.3
     box_thresh = 0.5
     unclip_ratio = 1.6
@@ -108,8 +109,10 @@ class RapidOcr:
         self.timings: dict[str, float] = {}
         try:
             self._load(needed, gpu=False)
-            if device != "cpu" and gpu_available():
-                self._try_gpu(needed, forced=(device == "gpu"))
+            # "auto" stays on the processor: with a game open it was faster than the graphics card
+            # (80-170 ms against 200-480 ms in the logs), because the game keeps the card busy
+            if device == "gpu" and gpu_available():
+                self._try_gpu(needed, forced=True)
         except OcrError:
             raise
         except Exception as exc:
@@ -180,11 +183,12 @@ class RapidOcr:
             self.det = cpu_det
 
     # ------------------------------------------------------------------ API
-    def recognize(self, img_bgra: np.ndarray) -> list[OcrLine]:
+    def recognize(self, img_bgra: np.ndarray, roi=None) -> list[OcrLine]:
+        """roi (x, y, w, h): only the lines touching it are read (the others are just found)."""
         if self.device != "gpu" or not getattr(self, "_auto", False):
-            return self._recognize(img_bgra)
+            return self._recognize(img_bgra, roi)
         t0 = time.perf_counter()
-        lines = self._recognize(img_bgra)
+        lines = self._recognize(img_bgra, roi)
         self._watch_gpu((time.perf_counter() - t0) * 1000)
         return lines
 
@@ -200,7 +204,7 @@ class RapidOcr:
             log.warning("RapidOCR on the graphics card is slow right now (%.0f ms, busy with a game?): "
                         "switching to the processor", ms)
 
-    def _recognize(self, img_bgra: np.ndarray) -> list[OcrLine]:
+    def _recognize(self, img_bgra: np.ndarray, roi=None) -> list[OcrLine]:
         img = cv2.cvtColor(img_bgra, cv2.COLOR_BGRA2BGR)
         h, w = img.shape[:2]
         # small text: upscale before detecting (the boxes are scaled back later)
@@ -208,6 +212,11 @@ class RapidOcr:
         if scale > 1.0:
             img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
         boxes = self._detect(img)
+        if roi is not None:      # reading is the slow part: skip the lines far from the area
+            rx0, ry0 = roi[0] * scale, roi[1] * scale
+            rx1, ry1 = (roi[0] + roi[2]) * scale, (roi[1] + roi[3]) * scale
+            boxes = [b for b in boxes if b[:, 0].max() >= rx0 and b[:, 0].min() <= rx1
+                     and b[:, 1].max() >= ry0 and b[:, 1].min() <= ry1]
         if not boxes:
             return []
         crops = [self._crop(img, b) for b in boxes]
@@ -250,15 +259,28 @@ class RapidOcr:
 
     # ------------------------------------------------------------------ detection
     def _detect(self, img: np.ndarray) -> list[np.ndarray]:
+        """Finds the text lines. The image is scaled so the text is about det_text_px tall for
+        the detector (using the text height of the previous pass): big game text is shrunk,
+        which makes this step 2-3 times faster, and small text is enlarged."""
         h, w = img.shape[:2]
         ratio = 1.0
-        if min(h, w) < self.det_limit_min:
-            ratio = self.det_limit_min / min(h, w)
+        if self._text_h:
+            ratio = min(2.0, max(0.6, self.det_text_px / self._text_h))
+        boxes = self._detect_at(img, ratio)
+        if not boxes and ratio < 1.0:            # the text got smaller: look again at full size
+            boxes = self._detect_at(img, 1.0)
+        if boxes:
+            heights = sorted(float(np.linalg.norm(b[0] - b[3])) for b in boxes)
+            self._text_h = heights[len(heights) // 2]
+        return boxes
+
+    def _detect_at(self, img: np.ndarray, ratio: float) -> list[np.ndarray]:
+        h, w = img.shape[:2]
         if max(h, w) * ratio > self.det_limit_max:
             ratio = self.det_limit_max / max(h, w)
         rh = max(32, int(round(h * ratio / 32) * 32))
         rw = max(32, int(round(w * ratio / 32) * 32))
-        resized = cv2.resize(img, (rw, rh))
+        resized = cv2.resize(img, (rw, rh), interpolation=cv2.INTER_AREA if ratio < 1 else cv2.INTER_LINEAR)
         x = (resized.astype(np.float32) / 255.0 - 0.5) / 0.5
         x = x.transpose(2, 0, 1)[None].astype(np.float32)
         pred = self.det.run(None, {self.det_input: x})[0][0, 0]

@@ -41,6 +41,16 @@ def expanded_rect(area: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     return capture.intersect_monitor(x - mx, y - my, w + 2 * mx, h + 2 * my, center=(x + w // 2, y + h // 2))
 
 
+def read_region(area: tuple[int, int, int, int], cap: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Part of the capture whose lines are read: the area plus a margin, so small mouse moves
+    can reuse the reading. Lines found farther away are skipped (reading them is the slow part)."""
+    x, y, w, h = area
+    mx, my = int(max(40, w * 0.25)), int(max(24, h * 0.6))
+    x0, y0 = max(cap[0], x - mx), max(cap[1], y - my)
+    x1, y1 = min(cap[0] + cap[2], x + w + mx), min(cap[1] + cap[3], y + h + my)
+    return x0, y0, max(1, x1 - x0), max(1, y1 - y0)
+
+
 def _pad(img: np.ndarray, pad: int = PAD) -> np.ndarray:
     border = np.concatenate([img[0, :, :3], img[-1, :, :3], img[:, 0, :3], img[:, -1, :3]])
     color = [int(c) for c in np.median(border, axis=0)] + [255]
@@ -60,12 +70,14 @@ def _clean(text: str) -> str:
     return text
 
 
-def recognize(engine, img: np.ndarray) -> list[OcrLine]:
-    """OCR with a margin and a contrast retry. Coordinates are relative to `img`."""
+def recognize(engine, img: np.ndarray, roi=None) -> list[OcrLine]:
+    """OCR with a margin and a contrast retry. Coordinates (and roi) are relative to `img`."""
+    if roi is not None:
+        roi = (roi[0] + PAD, roi[1] + PAD, roi[2], roi[3])
     for attempt, src in enumerate((img, None)):
         if src is None:
             src = _enhance(img)
-        lines = merge_row_fragments(engine.recognize(_pad(src)))
+        lines = merge_row_fragments(engine.recognize(_pad(src), roi))
         out = []
         for ln in lines:
             text = _clean(ln.text)
@@ -146,11 +158,16 @@ class TranslationCache:
                 self.data.popitem(last=False)
 
 
-def ocr_screen_lines(img: np.ndarray, cap: tuple[int, int, int, int], opts: dict) -> list[OcrLine]:
-    """OCR of the whole capture; returns ALL lines in screen coordinates."""
+def ocr_screen_lines(img: np.ndarray, cap: tuple[int, int, int, int], opts: dict,
+                     area: tuple[int, int, int, int] | None = None) -> list[OcrLine]:
+    """OCR of the capture; returns the lines (near the area, when given) in screen coordinates."""
     engine = get_engine(opts["ocr_engine"], engine_variant(opts))
+    roi = None
+    if area is not None:
+        r = read_region(area, cap)
+        roi = (r[0] - cap[0], r[1] - cap[1], r[2], r[3])
     t0 = time.perf_counter()
-    lines = [ln.shifted(cap[0], cap[1]) for ln in recognize(engine, img)]
+    lines = [ln.shifted(cap[0], cap[1]) for ln in recognize(engine, img, roi)]
     TIMINGS["ocr"].append((time.perf_counter() - t0) * 1000)
     return lines
 
@@ -249,13 +266,13 @@ def build_blocks(lines: list[OcrLine], img: np.ndarray, cap: tuple[int, int, int
 def process(img: np.ndarray, cap: tuple[int, int, int, int], area: tuple[int, int, int, int],
             opts: dict, cache: TranslationCache, on_stage=None) -> tuple[list[TextBlock], str | None]:
     """Release mode: full OCR + translation."""
-    lines = ocr_screen_lines(img, cap, opts)
+    lines = ocr_screen_lines(img, cap, opts, area)
     return build_blocks(lines, img, cap, area, opts, cache, None, on_stage)
 
 
 def live_full(img, cap, area, opts, cache, prev):
     """Live mode, new pass: also returns the lines so they can be reused."""
-    lines = ocr_screen_lines(img, cap, opts)
+    lines = ocr_screen_lines(img, cap, opts, area)
     blocks, warning = build_blocks(lines, img, cap, area, opts, cache, prev)
     return blocks, warning, lines
 

@@ -1,6 +1,12 @@
 # Changelog
 
 ## 1.7.0
+- **Faster OCR** (about 40 % less time per reading on the test set and on real screenshots, same accuracy):
+  - text detection scales the image to the text size seen in the previous pass instead of always enlarging it (big game text is shrunk, small text is enlarged);
+  - only the lines near the area are read; lines found farther away in the capture are skipped;
+  - in live mode the wait between passes adapts to how fast a pass is (0.15-0.45 s instead of a fixed 0.45 s);
+  - the offline translator is loaded and warmed up at start, so the first translation is not slower;
+  - "Automatic" now keeps RapidOCR on the processor: with a game open it was faster than the graphics card.
 - **My words**: in the history, select a word or a few words of the original and save them; GOCR translates them on their own and keeps the sentence where they appeared. The translation can be corrected, sent to the glossary, and the list exported as **Anki** cards (.txt) or for **Excel** (.csv).
 - **Listen**: reads the original (or the selection) aloud with a Windows voice of its language.
 - **Translation history**: the last 300 translations, searchable, with copy buttons (tray menu or Settings › General). Can be turned off.

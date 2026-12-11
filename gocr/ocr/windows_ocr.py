@@ -87,7 +87,7 @@ class WindowsOcr:
         except Exception:
             self._max_dim = 2600
 
-    def recognize(self, img_bgra: np.ndarray) -> list[OcrLine]:
+    def recognize(self, img_bgra: np.ndarray, roi=None) -> list[OcrLine]:
         h, w = img_bgra.shape[:2]
         scale = upscale_factor(w, h, min(1800, self._max_dim))
         if scale > 1.0:
