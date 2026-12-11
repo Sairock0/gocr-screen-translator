@@ -84,6 +84,15 @@ def stylesheet(theme: str) -> str:
 
     QLineEdit {{ background: {p['surface2']}; border: 1px solid {p['border']}; border-radius: 7px; padding: 6px 10px; }}
     QLineEdit:focus {{ border-color: {p['accent']}; }}
+    QPlainTextEdit {{ background: {p['surface2']}; border: 1px solid {p['border']}; border-radius: 8px; padding: 4px 6px;
+                      font-size: 14px; selection-background-color: {p['accent']}; selection-color: {p['on_accent']}; }}
+    QPushButton:disabled {{ color: {p['muted']}; background: {p['surface']}; }}
+    QTabWidget::pane {{ border: none; border-top: 1px solid {p['border']}; top: -1px; }}
+    QTabBar {{ qproperty-drawBase: 0; }}
+    QTabBar::tab {{ background: transparent; color: {p['muted']}; padding: 7px 14px; margin-right: 4px;
+                    border: none; border-bottom: 2px solid transparent; font-weight: 600; }}
+    QTabBar::tab:selected {{ color: {p['text']}; border-bottom: 2px solid {p['accent']}; }}
+    QTabBar::tab:hover {{ color: {p['text']}; }}
     QListWidget, QTableWidget {{ background: {p['surface']}; border: 1px solid {p['border']}; border-radius: 8px;
                                  outline: none; gridline-color: {p['border']}; }}
     QListWidget::item {{ padding: 8px 10px; border-bottom: 1px solid {p['border']}; }}

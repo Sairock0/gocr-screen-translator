@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.7.0
+- **My words**: in the history, select a word or a few words of the original and save them; GOCR translates them on their own and keeps the sentence where they appeared. The translation can be corrected, sent to the glossary, and the list exported as **Anki** cards (.txt) or for **Excel** (.csv).
+- **Listen**: reads the original (or the selection) aloud with a Windows voice of its language.
 - **Translation history**: the last 300 translations, searchable, with copy buttons (tray menu or Settings › General). Can be turned off.
 - **Glossary**: names and terms that are never translated, or always translated the same way, with both translators.
 - **Quick tray menu**: change the mode, the translator and the target language, or pause, without opening the settings.

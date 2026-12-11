@@ -21,6 +21,7 @@ from gocr.config import AREA_MAX_H, AREA_MAX_W, AREA_MIN_H, AREA_MIN_W, Settings
 from gocr.hooks import MOD_ALT, MOD_CTRL, MOD_SHIFT, HookSignals, InputHook
 from gocr.i18n import tr
 from gocr.history import History
+from gocr.vocab import Vocabulary
 from gocr.ocr import OcrError, engine_variant, get_engine
 from gocr.translate import TARGET_LANGS
 from gocr.ui import theme as th
@@ -64,6 +65,7 @@ class Controller(QObject):
     mt_progress = Signal(str, float, str)     # offline model download: pair, 0..1, error
     device_ready = Signal(object)             # RapidOCR device info (dict) or None
     update_found = Signal(object, str)        # newer version (or None), releases page
+    word_ready = Signal(str, str, str, str, str)   # word, translation, sentence, sentence translation, lang
 
     def __init__(self, app: QApplication, settings: Settings, start_hidden: bool):
         super().__init__()
@@ -90,6 +92,7 @@ class Controller(QObject):
         self.timing_last_log = time.monotonic()
         self.mt_state = {"pair": "", "progress": 0.0, "error": ""}
         self.history = History()
+        self.vocab = Vocabulary()
         self.history_window = None
         self.update_version: str | None = None
         self.update_url = ""
@@ -141,6 +144,7 @@ class Controller(QObject):
         self.mt_progress.connect(self._on_mt_progress)
         self.device_ready.connect(self._on_device_ready)
         self.update_found.connect(self._on_update_found)
+        self.word_ready.connect(self._on_word_ready)
         from gocr import offline_mt
         offline_mt.downloads.listener = lambda pair, p, err: self.mt_progress.emit(pair or "", float(p), err or "")
 
@@ -224,6 +228,7 @@ class Controller(QObject):
         m.addAction(self.act_update)
         m.addAction(tr("tray.open"), lambda: self.window.show_and_raise())
         m.addAction(tr("tray.history"), self.show_history)
+        m.addAction(tr("tray.words"), lambda: self.show_history(1))
         m.addSeparator()
 
         self.mode_menu = m.addMenu(tr("tray.mode"))
@@ -379,12 +384,57 @@ class Controller(QObject):
         self.hook.pin_hotkey = dict(hk)
         self.save_timer.start()
 
-    def show_history(self):
+    def show_history(self, tab: int = 0):
         if self.history_window is None:
             from gocr.ui.history_window import HistoryWindow
-            self.history_window = HistoryWindow(self.history, self.settings["theme"])
+            self.history_window = HistoryWindow(self.history, self.vocab, self.settings["theme"])
             self.history_window.setWindowIcon(self.icon)
-        self.history_window.show_and_raise()
+            self.history_window.save_word.connect(self.save_vocab_word)
+            self.history_window.to_glossary.connect(self.add_glossary_term)
+        self.history_window.show_and_raise(tab)
+
+    def save_vocab_word(self, word: str, sentence: str, sentence_tr: str):
+        """Translates the selected word on its own (worker thread) and saves it in My words."""
+        opts = self._opts()
+
+        def work():
+            from gocr.translate import translate_texts
+            lang = ""
+            try:
+                from gocr.offline_mt import detect_language
+                lang = detect_language(sentence)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                src = lang if lang and opts["source_lang"] == "auto" else opts["source_lang"]
+                translation = translate_texts([word], opts["target_lang"], src, engine=opts["translator"],
+                                              glossary=opts["glossary"])[0]
+            except Exception as exc:  # noqa: BLE001 - save it anyway; the translation can be typed later
+                log.warning("Could not translate the saved word %r: %r", word, exc)
+                translation = ""
+            translation = translation.strip()
+            if translation and word[:1].islower() and translation[:1].isupper():
+                translation = translation[0].lower() + translation[1:]     # a word, not a sentence
+            if translation.endswith(".") and not word.endswith("."):
+                translation = translation[:-1]
+            self.word_ready.emit(word, translation, sentence, sentence_tr, lang)
+        self.executor.submit(work)
+
+    def _on_word_ready(self, word, translation, sentence, sentence_tr, lang):
+        entry = self.vocab.add(word, translation, sentence, sentence_tr, lang)
+        if self.history_window is not None:
+            self.history_window.word_saved(entry)
+
+    def add_glossary_term(self, word: str, translation: str):
+        terms = [list(t) for t in self.settings["glossary"]]
+        for t in terms:
+            if t[0].lower() == word.lower():
+                t[1] = translation
+                break
+        else:
+            terms.append([word, translation])
+        self.on_setting("glossary", terms)
+        self.window._load_glossary(terms)
 
     def check_updates(self, force: bool = False):
         if not self.settings["check_updates"]:

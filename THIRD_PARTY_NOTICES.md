@@ -11,6 +11,7 @@ third-party components, each under its own license:
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`onnxruntime-directml` on Windows, includes [DirectML](https://github.com/microsoft/DirectML)) | RapidOCR inference on the processor or the graphics card | MIT |
 | [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) translation models by Helsinki-NLP (University of Helsinki), converted to CTranslate2 and downloaded on demand from the `models-v1` release | Offline translator | CC-BY-4.0 |
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2) | Offline translator inference | MIT |
+| Qt Text to Speech (part of [Qt for Python](https://www.qt.io/qt-for-python), PySide6-Addons) | Reading text aloud with the Windows voices | LGPL-3.0 |
 | [SentencePiece](https://github.com/google/sentencepiece) | Offline translator tokenization | Apache-2.0 |
 | [py3langid](https://github.com/adbar/py3langid) (fork of langid.py) | Detecting the language of the text | BSD-3-Clause |
 | [OpenCV](https://opencv.org/) (`opencv-python-headless`) | Image processing | Apache-2.0 |

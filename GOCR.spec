@@ -3,7 +3,8 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 hiddenimports = collect_submodules("winrt") + ["gocr.ocr.windows_ocr", "gocr.ocr.rapid_ocr", "gocr.offline_mt",
-                                               "ctranslate2", "sentencepiece", "py3langid"]
+                                               "ctranslate2", "sentencepiece", "py3langid",
+                                               "PySide6.QtTextToSpeech"]
 binaries = collect_dynamic_libs("onnxruntime") + collect_dynamic_libs("ctranslate2")
 
 a = Analysis(

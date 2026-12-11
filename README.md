@@ -37,6 +37,8 @@ language you do not fully understand, but it works on anything on your screen.
   **Google Translate** (free, no account) is available too, and covers the languages without an offline model.
 - **Graphics card support** for RapidOCR (NVIDIA, AMD or Intel through DirectML); it picks the fastest option automatically.
 - Translations show up in **Win+Shift+S / Print Screen** snips.
+- **My words**: save words from the history with their translation and sentence, listen to them with a Windows
+  voice and export them to **Anki** or **Excel**.
 - **Translation history**, a **glossary** for names that must not be translated, a **pin key** (F9) to keep a live
   translation on screen, quick switches in the **tray menu** and a notice when a new version is out.
 - **Light and dark mode**, **English and Spanish** interface, start with Windows, single instance.
@@ -155,6 +157,8 @@ para cualquier cosa que haya en la pantalla.
   de segundo. Cada par de idiomas (unos 70 MB) se descarga solo la primera vez. También está
   **Google Translate** gratis para los idiomas sin modelo.
 - **Usa la tarjeta gráfica** (NVIDIA, AMD o Intel) para leer el texto más rápido, si conviene.
+- **Mis palabras**: guarda palabras desde el historial con su traducción y su frase, escúchalas con una voz de
+  Windows y expórtalas a **Anki** o **Excel**.
 - **Historial** de traducciones, **glosario** para nombres que no se deben traducir, tecla para **fijar** la
   traducción en vivo (F9), cambios rápidos en el **menú de la bandeja** y aviso de versiones nuevas.
 - Modo claro/oscuro e interfaz en **español o inglés**
