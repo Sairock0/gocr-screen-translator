@@ -19,46 +19,19 @@ hotkey, a frame follows the mouse. When you release it, GOCR reads the text insi
 OCR and paints the translation **over the original text**. It was made for playing games in a
 language you do not fully understand, but it works on anything on your screen.
 
-## See it in action · En acción
-
-<table>
-<tr>
-<td width="50%" align="center" valign="top">
-<img src="docs/demo-live.gif" alt="Live mode: the quest list and the prompt are translated while the mouse moves over them"><br>
-<b>Live mode</b> — translates as you move the mouse, like a camera translator.<br>
-<sub><i>Modo en vivo: traduce mientras mueves el mouse, como la cámara del traductor del móvil.</i></sub>
-</td>
-<td width="50%" align="center" valign="top">
-<img src="docs/demo-wheel.gif" alt="Resizing the area with the mouse wheel: a small area translates one word, a wide one the whole dialogue"><br>
-<b>Mouse wheel</b> — a small area translates one word; Alt/Ctrl + wheel widen it for whole sentences.<br>
-<sub><i>Rueda: un área pequeña traduce una palabra; Alt/Ctrl + rueda la agrandan para frases enteras.</i></sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center" valign="top">
-<img src="docs/demo-history.gif" alt="History window: a word is selected, saved to My words and exported for Anki"><br>
-<b>History and My words</b> — save words, listen to them and export them to Anki or Excel.<br>
-<sub><i>Historial y Mis palabras: guarda palabras, escúchalas y expórtalas a Anki o Excel.</i></sub>
-</td>
-<td width="50%" align="center" valign="top">
-<img src="docs/settings-en-dark.png" width="49%" alt="Settings window, dark mode, English">
-<img src="docs/settings-es-light.png" width="49%" alt="Ventana de ajustes, modo claro, español"><br>
-<b>Settings</b> — dark or light mode, English or Spanish.<br>
-<sub><i>Ajustes en modo oscuro o claro, en inglés o español.</i></sub>
-</td>
-</tr>
-</table>
-
-<sub>The game in these animations is a mock-up made for this page; the frame, the translations and the windows look
-exactly as GOCR draws them. · <i>El juego de las animaciones es una escena de ejemplo; el marco, las traducciones y las
-ventanas son tal como los dibuja GOCR.</i></sub>
-
 ## Features
 
 - **Two modes**
   - **On release** — hold the hotkey, aim, release: translated once; the translation stays until you click it or press Esc.
   - **Live** — like a phone camera translator: the text inside the area is translated as you move the mouse.
     Activate it by **holding** the hotkey or **tapping it on/off**.
+
+<p align="center">
+<img src="docs/demo-live.gif" width="600" alt="Live mode: the quest list and the prompt are translated while the mouse moves over them"><br>
+<sub>Live mode: the text is translated as you point at it and hidden when you move away.<br>
+<i>Modo en vivo: el texto se traduce al apuntarlo y se oculta al apartar el mouse.</i></sub>
+</p>
+
 - **Resizable area** with the mouse wheel while aiming (the wheel never reaches the game).
 - **Precise selection** — only the text inside the area is translated: a small area translates a single
   word, a tall one several lines. Lines count when at least half of them is inside the frame.
@@ -72,11 +45,31 @@ ventanas son tal como los dibuja GOCR.</i></sub>
   **Google Translate** (free, no account) is available too, and covers the languages without an offline model.
 - **Graphics card support** for RapidOCR (NVIDIA, AMD or Intel through DirectML); it picks the fastest option automatically.
 - Translations show up in **Win+Shift+S / Print Screen** snips.
-- **My words**: save words from the history with their translation and sentence, listen to them with a Windows
-  voice and export them to **Anki** or **Excel**.
+- **Light and dark mode**, **English and Spanish** interface, start with Windows, single instance.
 - **Translation history**, a **glossary** for names that must not be translated, a **pin key** (F9) to keep a live
   translation on screen, quick switches in the **tray menu** and a notice when a new version is out.
-- **Light and dark mode**, **English and Spanish** interface, start with Windows, single instance.
+- **My words**: save words from the history with their translation and sentence, listen to them with a Windows
+  voice and export them to **Anki** or **Excel**.
+
+<p align="center">
+<img src="docs/demo-history.gif" width="600" alt="History window: a word is selected, saved to My words and exported for Anki"><br>
+<sub>Double-click a word in the history, save it and export your list for Anki or Excel.<br>
+<i>Doble clic en una palabra del historial, guárdala y exporta tu lista para Anki o Excel.</i></sub>
+</p>
+
+<details>
+<summary><b>Settings window</b> (dark / light, English / Spanish)</summary>
+<br>
+<p align="center">
+<img src="docs/settings-en-dark.png" width="380" alt="Settings window, dark mode, English">
+&nbsp;
+<img src="docs/settings-es-light.png" width="380" alt="Ventana de ajustes, modo claro, español">
+</p>
+</details>
+
+<sub>The game in these animations is a mock-up made for this page; the frame, the translations and the windows look
+exactly as GOCR draws them. · <i>El juego de las animaciones es una escena de ejemplo; el marco, las traducciones y las
+ventanas son tal como los dibuja GOCR.</i></sub>
 
 ## Controls
 
@@ -96,6 +89,12 @@ ventanas son tal como los dibuja GOCR.</i></sub>
 The hotkey can be any key or a **side mouse button**. While you hold it, the wheel and
 Shift/Ctrl/Alt do not reach the game. In live mode with *tap on/off*, the wheel resizes the area
 without holding the hotkey.
+
+<p align="center">
+<img src="docs/demo-wheel.gif" width="600" alt="Resizing the area with the mouse wheel: a small area translates one word, a wide one the whole dialogue"><br>
+<sub>Shrink the area to translate one word, or widen it with Alt/Ctrl + wheel for whole sentences.<br>
+<i>Encoge el área para traducir una palabra, o agrándala con Alt/Ctrl + rueda para frases enteras.</i></sub>
+</p>
 
 ## Download and install
 
@@ -176,7 +175,7 @@ Not affiliated with Google.
 GOCR es un traductor en pantalla que vive en la **bandeja del sistema**. Mantén el atajo (por
 defecto **F8**): aparece un marco alrededor del mouse. Al soltarlo, GOCR lee el texto con OCR y
 pinta la traducción **encima del texto original**. Pensado para jugar en otro idioma, pero sirve
-para cualquier cosa que haya en la pantalla. Puedes verlo funcionar en las [animaciones de arriba](#see-it-in-action--en-acción).
+para cualquier cosa que haya en la pantalla. Las animaciones de la parte en inglés lo muestran funcionando ([ver arriba](#features)).
 
 - **Dos modos:** *Al soltar* (se traduce una vez) y *En vivo* (como la cámara del traductor del
   móvil: se va traduciendo mientras mueves el mouse; se activa manteniendo el atajo o tocándolo
